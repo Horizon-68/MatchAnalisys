@@ -164,7 +164,8 @@ function toast(text) {
 /* ------------------------------------------------------------------ file di scambio */
 function results() {
   return {format: 'calciomanager-risultati', version: 1, match_id: S.pkg.match.match_id, half_minutes: S.pkg.match.half_minutes,
-          exported: new Date().toISOString(), clock: S.clock || {}, events: S.events || []};
+          exported: new Date().toISOString(), clock: S.clock || {}, events: S.events || [],
+          analysis: S.analysis && Object.keys(S.analysis).length ? S.analysis : undefined};
 }
 async function saveResults() {
   const m = S.pkg.match, name = 'Risultati ' + (m.date || '').split('/').reverse().join('-') + ' ' + (m.own_home ? m.away : m.home).replace(/[^\w ]/g, '').trim() + '.json';
@@ -184,7 +185,7 @@ function loadPackage() {
       const j = JSON.parse(await f.text());
       if (j.format !== 'calciomanager-pacchetto') throw new Error('Non è un pacchetto gara.');
       if (S.pkg && (S.events || []).length && !confirm('Sul tablet ci sono eventi non ancora salvati. Sostituire comunque la partita?')) return;
-      S = {pkg: j, clock: {}, events: []}; team = 'OWN'; save(); render();
+      S = {pkg: j, clock: {}, events: [], analysis: {...(j.analysis || {})}}; team = 'OWN'; save(); render();
     } catch (e) { alert('File non valido: ' + e.message); }
   };
   inp.click();
@@ -200,6 +201,7 @@ function menu() {
   o = sheetOf([h('h2', {}, 'Menù'), h('p', {}, evn + ' eventi registrati' + (S.exportedAt ? ' · ultimo salvataggio ' + new Date(S.exportedAt).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : ' · non ancora salvati')),
     h('div', {class: 'menu'},
       h('button', {onclick: () => { o.remove(); saveResults(); }}, 'Salva i risultati (file per CalcioManager)'),
+      h('button', {onclick: () => { o.remove(); openAnalysis(); }}, 'Analisi della gara (domande e valutazioni)'),
       h('button', {onclick: () => { o.remove(); adjust(); }}, 'Correggi il cronometro'),
       h('button', {onclick: () => { o.remove(); loadPackage(); }}, 'Carica un altro pacchetto gara'),
       h('button', {class: 'danger', onclick: () => { if (confirm('Cancellare tutti gli eventi e azzerare il cronometro?')) { S.events = []; S.clock = {}; save(); o.remove(); render(); } }}, 'Azzera la partita')),
@@ -259,6 +261,7 @@ function render() {
   const top = h('div', {class: 'top'}, title,
     h('div', {class: 'score'}, h('span', {}, ga), '–', h('span', {}, gb)),
     h('div', {class: 'clock'}, mmss(shown(Date.now())), h('small', {}, PH_NAME[p])),
+    (p === 'int' || p === 'end') && S.pkg.analysis_schema ? h('button', {class: 'phase ana', onclick: openAnalysis}, 'Analisi') : null,
     h('button', {class: 'phase' + (p === 'h1' || p === 'h2' ? ' end' : p === 'end' ? ' off' : ''), onclick: p === 'end' ? menu : advance}, p === 'end' ? 'Salva i risultati' : PH_LABEL[p]));
   const teams = h('div', {class: 'teams'},
     h('button', {class: 'team own' + (team === 'OWN' ? ' on' : ''), onclick: () => { team = 'OWN'; sel = null; setPend(null); }}, 'NOI · ' + own.split(' ').slice(-1)[0]),
@@ -283,6 +286,60 @@ function render() {
   $app.replaceChildren(top, h('div', {class: 'main'},
     h('div', {class: 'left'}, p === 'pre' ? h('div', {class: 'banner'}, 'Premi «Inizio 1° tempo» al fischio: da lì parte il time code.') : null, teams, exits, evs), sidePanel()), log);
   if (running() || p === 'int') tick = setInterval(() => { const c = document.querySelector('.clock'); if (c) c.firstChild.textContent = mmss(shown(Date.now())); }, 500);
+}
+
+/* ------------------------------------------------------------------ analisi della gara (47 domande, valutazioni, note finali) */
+function openAnalysis() {
+  const sc = S.pkg.analysis_schema;
+  if (!sc) { alert('Questo pacchetto non contiene l\'analisi: scaricane uno nuovo da CalcioManager.'); return; }
+  const A = S.analysis = S.analysis || {};
+  let opened = null;
+  const set = (key, v) => {
+    if (v === '' || v === null || v === undefined || (Array.isArray(v) && !v.length)) delete A[key]; else A[key] = v;
+    save(); const st = document.getElementById('anaSt'); if (st) st.textContent = 'Salvato sul tablet';
+    for (const sec of sc.sections) { const c = document.getElementById('ac' + sec.id); if (c) c.textContent = done(sec) + '/' + sec.questions.length; }
+  };
+  const done = sec => sec.questions.filter(q => q.fields.some(f => { const v = A[f.key]; return Array.isArray(v) ? v.length : !!v; })).length;
+  function field(f) {
+    if (f.type === 'choice') {
+      const cur = () => { const v = A[f.key]; return Array.isArray(v) ? v : v ? [v] : []; };
+      const chips = f.options.map(o => {
+        const b = h('button', {type: 'button', class: 'chip' + (cur().includes(o) ? ' on' : '')}, o);
+        b.onclick = () => {
+          let v = cur();
+          if (f.max === 1) v = v.includes(o) ? [] : [o];
+          else if (v.includes(o)) v = v.filter(x => x !== o);
+          else { if (f.max && v.length >= f.max) v = v.slice(1); v = [...v, o]; }
+          chips.forEach(c => c.classList.toggle('on', v.includes(c.textContent)));
+          set(f.key, f.max === 1 ? (v[0] || '') : v);
+        };
+        return b;
+      });
+      return h('div', {class: 'fr'}, f.label ? h('label', {}, f.label) : null, chips);
+    }
+    const inp = h('input', {type: 'text', class: f.kind || 's', value: A[f.key] || ''});
+    if (f.kind === 'n') inp.setAttribute('inputmode', 'numeric');
+    inp.oninput = () => set(f.key, inp.value.trim());
+    return h('div', {class: 'fr'}, f.label ? h('label', {}, f.label) : null, inp);
+  }
+  const rating = r => {
+    const bs = [1, 2, 3, 4, 5].map(i => h('button', {type: 'button', onclick: () => { const v = A[r.key] === i ? 0 : i; bs.forEach((b, j) => b.classList.toggle('on', j < v)); set(r.key, v || ''); }}));
+    bs.forEach((b, j) => b.classList.toggle('on', j < (A[r.key] || 0)));
+    return h('div', {class: 'rate'}, h('span', {}, r.label), bs);
+  };
+  const sections = sc.sections.map(sec => {
+    const d = h('details', {class: 'asec'}, h('summary', {}, h('span', {class: 'dot', style: 'background:' + sec.color}), sec.id + ' · ' + sec.title, h('span', {class: 'cnt', id: 'ac' + sec.id}, done(sec) + '/' + sec.questions.length)),
+      h('div', {class: 'qs'}, sec.sub ? h('p', {class: 'sub'}, sec.sub) : null,
+        sec.questions.map(q => h('div', {class: 'q'}, h('div', {class: 't'}, h('i', {}, q.n), q.title), q.hint ? h('div', {class: 'hint2'}, q.hint) : null, q.fields.map(field)))));
+    d.ontoggle = () => { if (d.open) { if (opened && opened !== d) opened.open = false; opened = d; } };
+    return d;
+  });
+  const texts = sc.texts.map(t => { const ta = h('textarea', {rows: 3, placeholder: t.label}); ta.value = A[t.key] || ''; ta.oninput = () => set(t.key, ta.value.trim()); return h('div', {class: 'abox'}, h('h3', {}, t.label), ta); });
+  const o = h('div', {class: 'ana'},
+    h('div', {class: 'ah'}, h('b', {}, 'Analisi della gara'), h('span', {id: 'anaSt'}, 'Si salva da sola'), h('button', {onclick: () => { o.remove(); render(); }}, 'Chiudi')),
+    h('div', {class: 'ab'}, h('div', {class: 'abox'}, h('h3', {}, 'Come ha funzionato il modello'), sc.ratings.map(rating)), sections, texts,
+      h('p', {class: 'sub'}, 'Finita l\'analisi: menù → «Salva i risultati». Le risposte vanno nel Report gara di CalcioManager insieme agli eventi.')));
+  document.body.append(o);
 }
 async function keepAwake() { try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); render(); } });

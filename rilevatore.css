@@ -69,3 +69,18 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 .menu .danger{color:#d70015}
 textarea{width:100%;border:1px solid #d2d2d7;border-radius:12px;padding:12px;font:inherit;user-select:text;-webkit-user-select:text}
 @media (max-width:760px){.main{grid-template-columns:1fr 190px}.score{display:none}.phase{min-width:120px}}
+
+.phase.ana{background:#3a3a3c;min-width:90px}
+.ana{position:fixed;inset:0;background:#f2f2f7;z-index:30;display:flex;flex-direction:column}
+.ah{background:#111;color:#fff;display:flex;gap:14px;align-items:center;padding:10px 16px}.ah b{font-size:18px}.ah span{flex:1;font-size:12px;opacity:.6}
+.ah button{background:#0a84ff;color:#fff;border-radius:10px;padding:10px 18px;font-weight:700}
+.ab{flex:1;overflow:auto;padding:12px;max-width:980px;width:100%;margin:0 auto}
+.abox{background:#fff;border-radius:14px;padding:12px 14px;margin-bottom:10px}.abox h3{margin:0 0 8px;font-size:13px;color:#6e6e73}
+.asec{background:#fff;border-radius:14px;margin-bottom:8px}.asec>summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:650;font-size:16px;display:flex;gap:10px;align-items:center}
+.asec>summary::-webkit-details-marker{display:none}.dot{width:10px;height:10px;border-radius:50%;flex:none}.cnt{margin-left:auto;font-size:12px;color:#8e8e93;font-weight:500}
+.qs{padding:0 16px 12px}.sub{color:#6e6e73;font-size:13px;margin:4px 0 8px}
+.q{padding:10px 0;border-top:1px solid #f0f0f3}.q .t{font-weight:650;margin-bottom:6px}.q .t i{font-style:normal;color:#8e8e93;margin-right:6px}.hint2{font-size:12px;color:#8e8e93;margin:-2px 0 6px}
+.fr{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:7px}.fr label{font-size:12px;color:#8e8e93}
+.chip{border:1.5px solid #d2d2d7;background:#fff;border-radius:980px;padding:9px 15px;font-size:15px;color:#111}.chip.on{background:#0a84ff;border-color:#0a84ff;color:#fff}
+.fr input{border:1px solid #d2d2d7;border-radius:10px;padding:9px 12px;font:inherit;user-select:text;-webkit-user-select:text;min-width:90px}.fr input.n{width:80px;min-width:0}.fr input.w{width:100%}
+.rate{display:flex;align-items:center;gap:12px;padding:6px 0}.rate span{min-width:140px}.rate button{width:36px;height:36px;border-radius:50%;border:2px solid #34a853;background:#fff;padding:0}.rate button.on{background:#34a853}

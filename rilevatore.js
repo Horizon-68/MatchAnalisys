@@ -261,7 +261,7 @@ function render() {
   const top = h('div', {class: 'top'}, title,
     h('div', {class: 'score'}, h('span', {}, ga), '–', h('span', {}, gb)),
     h('div', {class: 'clock'}, mmss(shown(Date.now())), h('small', {}, PH_NAME[p])),
-    (p === 'int' || p === 'end') && S.pkg.analysis_schema ? h('button', {class: 'phase ana', onclick: openAnalysis}, 'Analisi') : null,
+    (p === 'int' || p === 'end') && S.pkg.analysis_schema ? h('button', {class: 'phase btn-ana', onclick: openAnalysis}, 'Analisi') : null,
     h('button', {class: 'phase' + (p === 'h1' || p === 'h2' ? ' end' : p === 'end' ? ' off' : ''), onclick: p === 'end' ? menu : advance}, p === 'end' ? 'Salva i risultati' : PH_LABEL[p]));
   const teams = h('div', {class: 'teams'},
     h('button', {class: 'team own' + (team === 'OWN' ? ' on' : ''), onclick: () => { team = 'OWN'; sel = null; setPend(null); }}, 'NOI · ' + own.split(' ').slice(-1)[0]),
@@ -335,7 +335,7 @@ function openAnalysis() {
     return d;
   });
   const texts = sc.texts.map(t => { const ta = h('textarea', {rows: 3, placeholder: t.label}); ta.value = A[t.key] || ''; ta.oninput = () => set(t.key, ta.value.trim()); return h('div', {class: 'abox'}, h('h3', {}, t.label), ta); });
-  const o = h('div', {class: 'ana'},
+  const o = h('div', {class: 'anaov'},
     h('div', {class: 'ah'}, h('b', {}, 'Analisi della gara'), h('span', {id: 'anaSt'}, 'Si salva da sola'), h('button', {onclick: () => { o.remove(); render(); }}, 'Chiudi')),
     h('div', {class: 'ab'}, h('div', {class: 'abox'}, h('h3', {}, 'Come ha funzionato il modello'), sc.ratings.map(rating)), sections, texts,
       h('p', {class: 'sub'}, 'Finita l\'analisi: menù → «Salva i risultati». Le risposte vanno nel Report gara di CalcioManager insieme agli eventi.')));

@@ -117,25 +117,60 @@ function profilo() {
     h('div', {class: 'box'}, h('h4', {style: 'margin-top:0'}, 'Note tecniche'), notes));
 }
 
+/* ---- Ruoli: stessa interfaccia della versione desktop (campo, funzione con mappa, focus, competenza) ---- */
+const RS = {pid: null, pos: null, fam: null, focus: null, ability: 3};
+function heatmap(position, family, focusCode) {
+  const d = P.pkg.catalog.positions.find(x => x.code === position);
+  const advance = focusCode === 'ATT' ? .24 : focusCode === 'COS' ? .14 : focusCode === 'SUP' ? .12 : focusCode === 'BIL' ? .07 : 0;
+  const dx = position.endsWith('S') ? -.06 : position.endsWith('D') ? .06 : 0;
+  const c = [[d.x, d.y, 1]];
+  if (['INV', 'FAL'].includes(family)) c.push([.5, Math.max(.16, d.y - advance), .85]);
+  else if (['MEZ', 'BRA', 'EST', 'TOF', 'ALA', 'MEL'].includes(family)) c.push([Math.min(.89, Math.max(.11, d.x + dx * 2)), Math.max(.13, d.y - advance), .8]);
+  else if (['F9', 'REG', 'COS', 'ORG', 'PCO'].includes(family)) c.push([.5, Math.min(.86, d.y + .12), .8]);
+  else c.push([d.x, Math.max(.12, d.y - advance), .8]);
+  if (['DIF', 'REC', 'AGG'].includes(focusCode)) c.push([d.x, Math.min(.88, d.y + .11), .65]);
+  const el = c.map(([x, y, w], k) => `<ellipse cx="${(x * 100).toFixed(1)}" cy="${(y * 100).toFixed(1)}" rx="${k ? 24 : 19}" ry="${k ? 21 : 26}" fill="#ffd356" opacity="${(w * .64).toFixed(2)}"/>`).join('');
+  const box = h('span'); box.innerHTML = `<svg class="hm" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="100" rx="5" fill="#2c7a52"/><path d="M5 5H95V95H5Z M5 50H95 M36 5V17H64V5 M36 95V83H64V95" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width=".6"/><g style="filter:blur(8px)">${el}</g><g>${el}</g></svg>`;
+  return box.firstChild;
+}
+function rolePick(code) {
+  RS.pos = code; const r = get(cur).roles.find(x => x.position === code);
+  if (r) { RS.fam = r.family; RS.focus = r.focus; RS.ability = r.ability; } else { RS.fam = null; RS.focus = null; RS.ability = 3; }
+  renderDet();
+}
+function roleApply() {
+  if (!RS.pos || !RS.fam || !RS.focus) { renderDet(); return; }
+  const w = edit(cur); w.roles = w.roles.filter(r => r.position !== RS.pos); w.roles.push({position: RS.pos, family: RS.fam, focus: RS.focus, ability: RS.ability || 3});
+  w.pending_positions = (w.pending_positions || []).filter(c => c !== RS.pos);
+  touch(); renderDet();
+}
 function ruoli() {
-  const pid = cur, cat = P.pkg.catalog, p = get(pid);
-  const fam = pos => cat.roles[pos] || [];
-  const sel = (opts, v, on) => { const s = h('select', {onchange: e => on(e.target.value)}, opts.map(([k, l]) => h('option', {value: k}, l))); s.value = v; return s; };
-  const used = new Set(p.roles.map(r => r.position));
-  const rows = [...p.roles].sort((a, b) => b.ability - a.ability).map(r => {
-    const f = fam(r.position).find(x => x.code === r.family) || fam(r.position)[0] || {focus: []};
-    const posName = (cat.positions.find(x => x.code === r.position) || {}).name || r.position;
-    return h('div', {class: 'role'}, h('b', {}, r.position + ' · ' + posName),
-      sel(fam(r.position).map(x => [x.code, x.name]), r.family, v => { const w = edit(pid).roles.find(x => x.position === r.position); w.family = v; w.focus = (fam(r.position).find(x => x.code === v).focus || [])[0]; touch(); renderDet(); }),
-      sel(f.focus.map(c => [c, cat.focuses[c] || c]), r.focus, v => { edit(pid).roles.find(x => x.position === r.position).focus = v; touch(); }),
-      dots(r.ability, v => { if (!v) return; edit(pid).roles.find(x => x.position === r.position).ability = v; touch(); renderDet(); }),
-      h('button', {class: 'x', onclick: () => { const w = edit(pid); w.roles = w.roles.filter(x => x.position !== r.position); touch(); renderDet(); }}, '✕'));
-  });
-  const addSel = sel([['', 'Aggiungi posizione…'], ...cat.positions.filter(x => !used.has(x.code)).map(x => [x.code, x.code + ' · ' + x.name])], '', v => {
-    if (!v) return; const f = fam(v)[0]; edit(pid).roles.push({position: v, family: f.code, focus: f.focus[0], ability: 3}); touch(); renderDet(); });
-  return h('div', {}, h('div', {class: 'box'}, rows.length ? rows : h('p', {class: 'note'}, 'Nessun ruolo assegnato.'),
-      (p.pending_positions || []).length ? h('p', {class: 'note'}, 'Posizioni importate ancora da qualificare: ' + p.pending_positions.join(', ') + '. Aggiungile qui con funzione e voto.') : null, addSel),
-    h('p', {class: 'note'}, 'Il voto (pallini) è la competenza nel ruolo. La funzione indica come lo interpreta, la sfumatura se è più difensivo o offensivo.'));
+  if (RS.pid !== cur) { RS.pid = cur; RS.pos = RS.fam = RS.focus = null; RS.ability = 3; }
+  const cat = P.pkg.catalog, p = get(cur), has = c => p.roles.find(r => r.position === c), pend = c => (p.pending_positions || []).includes(c);
+  const pitch = h('div', {class: 'pitch'}, cat.positions.map(x => { const r = has(x.code);
+    return h('button', {type: 'button', class: 'pos' + (r ? ' has' : pend(x.code) ? ' pend' : '') + (RS.pos === x.code ? ' sel' : ''), style: `left:${x.x * 100}%;top:${x.y * 100}%`, onclick: () => rolePick(x.code)}, x.code, r ? h('i', {}, r.ability) : null); }));
+  const right = h('div', {});
+  if (!RS.pos) right.append(h('div', {class: 'empty', style: 'padding:30px 10px'}, 'Tocca una posizione sul campo per assegnare un ruolo.'));
+  else {
+    const pd = cat.positions.find(x => x.code === RS.pos), curRole = has(RS.pos);
+    right.append(h('h3', {style: 'margin:0 0 10px'}, pd.code + ' — ' + pd.name),
+      h('div', {class: 'fams'}, cat.roles[RS.pos].map(f => h('button', {type: 'button', class: 'fam' + (RS.fam === f.code ? ' on' : ''),
+        onclick: () => { RS.fam = f.code; if (!f.focus.includes(RS.focus)) RS.focus = f.focus[0]; roleApply(); }}, heatmap(RS.pos, f.code, RS.fam === f.code ? RS.focus : f.focus[0]), h('b', {}, f.name), h('span', {}, f.origin)))));
+    if (RS.fam) {
+      const fam = cat.roles[RS.pos].find(f => f.code === RS.fam);
+      right.append(h('div', {class: 'ctl'}, h('span', {class: 'lab'}, 'Focus'), h('div', {class: 'seg'}, fam.focus.map(c => h('button', {class: RS.focus === c ? 'on' : '', onclick: () => { RS.focus = c; roleApply(); }}, cat.focuses[c])))),
+        h('div', {class: 'ctl'}, h('span', {class: 'lab'}, 'Competenza'), h('span', {class: 'dots5'}, [1, 2, 3, 4, 5].map(n => h('button', {type: 'button', class: RS.ability === n ? 'on' : '', onclick: () => { RS.ability = n; roleApply(); }}, n)))),
+        curRole ? h('button', {class: 'sec', onclick: () => { const w = edit(cur); w.roles = w.roles.filter(r => r.position !== RS.pos); RS.fam = null; touch(); renderDet(); }}, 'Togli questo ruolo') : null);
+    } else if (pend(RS.pos)) right.append(h('p', {class: 'note'}, 'Posizione importata: scegli la funzione per qualificarla.'));
+  }
+  const list = [...p.roles].sort((a, b) => b.ability - a.ability);
+  const alist = h('div', {class: 'alist'}, list.length || (p.pending_positions || []).length ? [
+    ...list.map(r => { const f = (cat.roles[r.position] || []).find(x => x.code === r.family);
+      return h('div', {class: 'arow', onclick: () => rolePick(r.position)}, h('span', {class: 'p'}, r.position), h('span', {class: 'd'}, f ? f.name : r.family, h('small', {}, cat.focuses[r.focus])), h('span', {class: 'mini5'}, '●'.repeat(r.ability) + '○'.repeat(5 - r.ability))); }),
+    ...(p.pending_positions || []).map(c => h('div', {class: 'arow', onclick: () => rolePick(c)}, h('span', {class: 'p pend'}, c), h('span', {class: 'd'}, 'Da qualificare', h('small', {}, 'importata dal Word')), h('span')))]
+    : h('p', {class: 'note'}, 'Nessun ruolo assegnato.'));
+  return h('div', {class: 'box'}, h('div', {class: 'roles'}, h('div', {}, pitch, alist), right),
+    h('p', {class: 'note'}, 'Il numero sul cerchio è la competenza da 1 a 5. I ruoli valgono per questa stagione e compaiono nella Formazione.'));
 }
 
 function caratt() {

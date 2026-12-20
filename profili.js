@@ -15,7 +15,8 @@ function h(tag, attrs, ...kids) {
 }
 const toast = t => { const e = h('div', {class: 'toast'}, t); document.body.append(e); setTimeout(() => e.remove(), 2600); };
 const clone = o => JSON.parse(JSON.stringify(o));
-const KEYS = ['first_name', 'last_name', 'display_code', 'birth_date', 'notes', 'foot_dx', 'foot_sx'];
+const KEYS = ['foot_dx', 'foot_sx'];   // nel pacchetto anonimo il vice modifica solo i piedi; nome, sigla, nascita e note restano sul PC
+const nameOf = p => { const r = Rubrica.get(); return (r && r.players && r.players[p.player_id]) || (p.last_name ? p.last_name + ' ' + (p.first_name || '') : 'Giocatore ' + (P.pkg.players.findIndex(x => x.player_id === p.player_id) + 1)); };
 
 /* ---- dati ---- */
 const base = pid => P.pkg.players.find(p => p.player_id === pid);
@@ -38,7 +39,7 @@ const nChanged = () => P.pkg ? P.pkg.players.filter(p => diff(p.player_id)).leng
 function results() {
   return {format: 'calciomanager-profili-risultati', version: 1, season_id: P.pkg.season_id, evaluator: (P.evaluator || '').trim(),
     observed_on: new Date().toLocaleDateString('sv-SE'), exported: new Date().toISOString(),
-    players: P.pkg.players.map(p => { const d = diff(p.player_id); return d ? {player_id: p.player_id, name: p.last_name + ' ' + p.first_name, ...d} : null; }).filter(Boolean)};
+    players: P.pkg.players.map(p => { const d = diff(p.player_id); return d ? {player_id: p.player_id, ...d} : null; }).filter(Boolean)};
 }
 async function send() {
   if (!(P.evaluator || '').trim()) { toast('Scrivi prima il tuo nome in alto.'); document.getElementById('ev')?.focus(); return; }
@@ -70,7 +71,7 @@ function dots(val, on, was) {
   bs.forEach((b, j) => { b.classList.toggle('on', j < (val || 0)); });
   return h('div', {class: 'dots'}, bs);
 }
-const ini = p => ((p.first_name || '')[0] || '') + ((p.last_name || '')[0] || '');
+const ini = p => nameOf(p).split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 
 /* ---- schermate ---- */
 function render() {
@@ -83,38 +84,34 @@ function render() {
   const n = nChanged();
   const ev = h('input', {id: 'ev', placeholder: 'Il tuo nome', value: P.evaluator || '', oninput: e => { P.evaluator = e.target.value; save(); }});
   const top = h('div', {class: 'top'}, h('div', {}, h('b', {}, 'Schede giocatori'), h('br'), h('small', {}, P.pkg.season)), h('small', {}, n ? n + ' giocatori modificati' : 'nessuna modifica'),
-    ev, h('button', {class: 'g', onclick: loadPackage}, 'Altro pacchetto'), h('button', {disabled: !n, onclick: send}, 'Invia al mister'));
-  const ps = P.pkg.players.filter(p => (p.last_name + ' ' + p.first_name).toLowerCase().includes(q.toLowerCase()));
+    ev, h('button', {class: 'g', onclick: () => Rubrica.pick(() => { render(); toast('Rubrica caricata.'); })}, Rubrica.has() ? 'Rubrica ✓' : 'Carica la rubrica'), h('button', {class: 'g', onclick: loadPackage}, 'Altro pacchetto'), h('button', {disabled: !n, onclick: send}, 'Invia al mister'));
   const list = h('div', {class: 'list'}, h('input', {type: 'search', placeholder: 'Cerca', value: q, oninput: e => { q = e.target.value; renderRows(); }}), h('div', {class: 'rows', id: 'rows'}));
   $app.replaceChildren(top, h('div', {class: 'main'}, list, h('div', {class: 'det', id: 'det'})));
   renderRows(); renderDet();
 }
 function renderRows() {
   const rows = document.getElementById('rows'); if (!rows) return;
-  const ps = P.pkg.players.filter(p => (p.last_name + ' ' + p.first_name).toLowerCase().includes(q.toLowerCase()));
+  const ps = P.pkg.players.filter(p => nameOf(p).toLowerCase().includes(q.toLowerCase()));
   rows.replaceChildren(...ps.map(p0 => { const p = get(p0.player_id); return h('button', {class: 'pr' + (cur === p0.player_id ? ' on' : ''), onclick: () => { cur = p0.player_id; renderRows(); renderDet(); }},
-    h('span', {class: 'av'}, ini(p)), h('span', {}, p.last_name + ' ' + p.first_name, h('small', {}, p.roles.slice(0, 3).map(r => r.position).join(' · ') || 'ruoli da indicare')), diff(p0.player_id) ? h('i', {class: 'mod'}) : null); }));
+    h('span', {class: 'av'}, ini(p)), h('span', {}, nameOf(p), h('small', {}, p.roles.slice(0, 3).map(r => r.position).join(' · ') || 'ruoli da indicare')), diff(p0.player_id) ? h('i', {class: 'mod'}) : null); }));
 }
-function refreshTop() { const t = document.querySelector('.top'); if (!t) return; const n = nChanged(); t.children[1].textContent = n ? n + ' giocatori modificati' : 'nessuna modifica'; t.querySelectorAll('button')[1].disabled = !n; }
+function refreshTop() { const t = document.querySelector('.top'); if (!t) return; const n = nChanged(); t.children[1].textContent = n ? n + ' giocatori modificati' : 'nessuna modifica'; t.querySelector('button:last-child').disabled = !n; }
 function touch() { save(); renderRows(); refreshTop(); }
 function renderDet() {
   const el = document.getElementById('det'); if (!el) return;
   if (!cur) { el.replaceChildren(h('div', {class: 'empty'}, 'Scegli un giocatore dall\'elenco.')); return; }
   const p = get(cur);
   const tabs = [['profilo', 'Profilo'], ['ruoli', 'Ruoli'], ['caratt', 'Caratteristiche']];
-  el.replaceChildren(h('h2', {}, p.last_name + ' ' + p.first_name),
+  el.replaceChildren(h('h2', {}, nameOf(p)),
     h('div', {class: 'tabs'}, tabs.map(([k, l]) => h('button', {class: tab === k ? 'on' : '', onclick: () => { tab = k; renderDet(); }}, l))),
     {profilo, ruoli, caratt}[tab]());
 }
 
 function profilo() {
-  const pid = cur, p = get(pid);
-  const f = (lab, key, type) => h('label', {}, lab, h('input', {type: type || 'text', value: p[key] || '', oninput: e => { edit(pid)[key] = e.target.value; touch(); }, onchange: renderDet}));
+  const pid = cur;
   const foot = (key, lab) => { const row = h('div', {class: 'frow'}, h('span', {}, lab)); const paint = () => { row.querySelector('.dots')?.remove(); row.append(dots(get(pid)[key] || 0, v => { edit(pid)[key] = v; touch(); paint(); })); }; paint(); return row; };
-  const notes = h('textarea', {rows: 3, placeholder: 'Solo note tecniche, niente informazioni sanitarie.'}); notes.value = p.notes || ''; notes.oninput = () => { edit(pid).notes = notes.value; touch(); };
-  return h('div', {}, h('div', {class: 'box'}, h('div', {class: 'grid'}, f('Nome', 'first_name'), f('Cognome', 'last_name'), f('Data di nascita', 'birth_date', 'date'), f('Sigla', 'display_code'))),
-    h('div', {class: 'box'}, h('h4', {style: 'margin-top:0'}, 'Piede · da 1 a 5 pallini, tocca di nuovo l\'ultimo per azzerare'), foot('foot_dx', 'Destro'), foot('foot_sx', 'Sinistro')),
-    h('div', {class: 'box'}, h('h4', {style: 'margin-top:0'}, 'Note tecniche'), notes));
+  return h('div', {}, h('div', {class: 'box'}, h('h4', {style: 'margin-top:0'}, 'Piede · da 1 a 5 pallini, tocca di nuovo l\'ultimo per azzerare'), foot('foot_dx', 'Destro'), foot('foot_sx', 'Sinistro')),
+    h('p', {class: 'note'}, 'Per riservatezza nel pacchetto ci sono solo i dati tecnici: nome, data di nascita, sigla e note restano sul PC del mister.'));
 }
 
 /* ---- Ruoli: stessa interfaccia della versione desktop (campo, funzione con mappa, focus, competenza) ---- */

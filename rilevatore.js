@@ -3,6 +3,8 @@
 const KEY = 'cm_rilevatore_v1';
 const $app = document.getElementById('app');
 let S = load();           // stato salvato
+function hydrate() { if (S.pkg) for (const p of S.pkg.players) p.name = Rubrica.name(p.player_id, p.name && p.name !== 'Giocatore' ? p.name : null); }
+hydrate();
 let team = 'OWN', tick = null, toastT = null, pend = null, pendT = null, sel = null;
 
 function load() {
@@ -185,7 +187,9 @@ function loadPackage() {
       const j = JSON.parse(await f.text());
       if (j.format !== 'calciomanager-pacchetto') throw new Error('Non è un pacchetto gara.');
       if (S.pkg && (S.events || []).length && !confirm('Sul tablet ci sono eventi non ancora salvati. Sostituire comunque la partita?')) return;
-      S = {pkg: j, clock: {}, events: [], analysis: {...(j.analysis || {})}}; team = 'OWN'; save(); render();
+      S = {pkg: j, clock: {}, events: [], analysis: {...(j.analysis || {})}}; hydrate(); team = 'OWN'; save();
+      if (j.anonymous && !Rubrica.has()) { alert('Pacchetto senza nomi: carica anche il file «Rubrica giocatori» (menu ⋯).'); }
+      render();
     } catch (e) { alert('File non valido: ' + e.message); }
   };
   inp.click();
@@ -204,6 +208,7 @@ function menu() {
       h('button', {onclick: () => { o.remove(); openAnalysis(); }}, 'Analisi della gara (domande e valutazioni)'),
       h('button', {onclick: () => { o.remove(); adjust(); }}, 'Correggi il cronometro'),
       h('button', {onclick: () => { o.remove(); loadPackage(); }}, 'Carica un altro pacchetto gara'),
+      h('button', {onclick: () => { o.remove(); Rubrica.pick(() => { hydrate(); save(); render(); toast('Rubrica caricata.'); }); }}, Rubrica.has() ? 'Aggiorna la rubrica giocatori' : 'Carica la rubrica giocatori'),
       h('button', {class: 'danger', onclick: () => { if (confirm('Cancellare tutti gli eventi e azzerare il cronometro?')) { S.events = []; S.clock = {}; save(); o.remove(); render(); } }}, 'Azzera la partita')),
     h('button', {class: 'cancel', onclick: () => o.remove()}, 'Chiudi')]);
 }

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#111111">
+<title>Analisi squadra</title>
+<link rel="manifest" href="manifest-vice.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#f2f2f7;font-family:-apple-system,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+nav{flex:none;background:#000;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top))}
+nav button{font:inherit;border:0;color:#fff;background:none;border-radius:980px;padding:9px 20px;font-weight:700;font-size:15px;cursor:pointer}
+nav button.on{background:#fff;color:#000}
+nav .sp{flex:1}
+nav button.load{background:#3a3a3c;font-weight:600;font-size:14px}
+iframe{flex:1;width:100%;border:0;display:none;min-height:0}
+iframe.on{display:block}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 20px;border-radius:12px;z-index:50}
+</style>
+</head>
+<body>
+<nav><button id="t-p" class="on">Partite</button><button id="t-s">Squadra</button><span class="sp"></span><button class="load" id="load">Carica un file del mister</button></nav>
+<iframe id="f-p" class="on" src="analisi.html" title="Partite"></iframe>
+<iframe id="f-s" src="profili.html" title="Squadra"></iframe>
+<script>
+'use strict';
+const tabs = {p: ['t-p', 'f-p'], s: ['t-s', 'f-s']};
+function show(k) { for (const [x, [t, f]] of Object.entries(tabs)) { document.getElementById(t).classList.toggle('on', x === k); document.getElementById(f).classList.toggle('on', x === k); } try { localStorage.setItem('cm_vice_tab', k); } catch (e) {} }
+document.getElementById('t-p').onclick = () => show('p'); document.getElementById('t-s').onclick = () => show('s');
+try { show(localStorage.getItem('cm_vice_tab') === 's' ? 's' : 'p'); } catch (e) {}
+function toast(t) { const e = document.createElement('div'); e.className = 'toast'; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
+/* un solo pulsante: capisce da solo se il file è una Match Analysis o le schede dei giocatori */
+document.getElementById('load').onclick = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    try {
+      const text = await f.text(), fmt = JSON.parse(text).format;
+      const k = fmt === 'calciomanager-analisi' ? 'p' : fmt === 'calciomanager-profili' ? 's' : null;
+      if (!k) throw new Error('Non è un file «Analisi» né «Schede giocatori».');
+      const w = document.getElementById(tabs[k][1]).contentWindow;
+      if (w.loadText(text) !== false) show(k);
+    } catch (e) { alert('File non valido: ' + e.message); }
+  };
+  inp.click();
+};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>

@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 const toast = t => { const e = h('div', {class: 'toast'}, t); document.body.append(e); setTimeout(() => e.remove(), 2600); };
 const clone = o => JSON.parse(JSON.stringify(o));
 const KEYS = ['foot_dx', 'foot_sx'];   // nel pacchetto anonimo il vice modifica solo i piedi; nome, sigla, nascita e note restano sul PC
-const nameOf = p => { const r = Rubrica.get(); return (r && r.players && r.players[p.player_id]) || (p.last_name ? p.last_name + ' ' + (p.first_name || '') : 'Giocatore ' + (P.pkg.players.findIndex(x => x.player_id === p.player_id) + 1)); };
+const nameOf = p => p.name || 'Giocatore ' + (P.pkg.players.findIndex(x => x.player_id === p.player_id) + 1);   // dal pacchetto: solo il cognome
 
 /* ---- dati ---- */
 const base = pid => P.pkg.players.find(p => p.player_id === pid);
@@ -51,16 +51,18 @@ async function send() {
   const a = h('a', {href: URL.createObjectURL(blob), download: name}); document.body.append(a); a.click(); a.remove();
   toast('File salvato nella cartella Download: mandalo al mister.');
 }
+function applyPackage(text) {
+  const j = JSON.parse(text);
+  if (j.format !== 'calciomanager-profili') throw new Error('Non è un pacchetto «Schede giocatori».');
+  if (P.pkg && nChanged() && !confirm('Ci sono modifiche non ancora inviate. Sostituire comunque il pacchetto?')) return false;
+  P = {pkg: j, work: {}, evaluator: P.evaluator || ''}; cur = null; save(); render(); return true;
+}
+window.loadText = applyPackage;    // usata dall'app unica del vice
 function loadPackage() {
   const inp = h('input', {type: 'file', accept: '.json,application/json'});
   inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
-    try {
-      const j = JSON.parse(await f.text());
-      if (j.format !== 'calciomanager-profili') throw new Error('Non è un pacchetto «Schede giocatori».');
-      if (P.pkg && nChanged() && !confirm('Ci sono modifiche non ancora inviate. Sostituire comunque il pacchetto?')) return;
-      P = {pkg: j, work: {}, evaluator: P.evaluator || ''}; cur = null; save(); render();
-    } catch (e) { alert('File non valido: ' + e.message); }
+    try { applyPackage(await f.text()); } catch (e) { alert('File non valido: ' + e.message); }
   };
   inp.click();
 }
@@ -84,7 +86,7 @@ function render() {
   const n = nChanged();
   const ev = h('input', {id: 'ev', placeholder: 'Il tuo nome', value: P.evaluator || '', oninput: e => { P.evaluator = e.target.value; save(); }});
   const top = h('div', {class: 'top'}, h('div', {}, h('b', {}, 'Schede giocatori'), h('br'), h('small', {}, P.pkg.season)), h('small', {}, n ? n + ' giocatori modificati' : 'nessuna modifica'),
-    ev, h('button', {class: 'g', onclick: () => Rubrica.pick(() => { render(); toast('Rubrica caricata.'); })}, Rubrica.has() ? 'Rubrica ✓' : 'Carica la rubrica'), h('button', {class: 'g', onclick: loadPackage}, 'Altro pacchetto'), h('button', {disabled: !n, onclick: send}, 'Invia al mister'));
+    ev, h('button', {class: 'g', onclick: loadPackage}, 'Altro pacchetto'), h('button', {disabled: !n, onclick: send}, 'Invia al mister'));
   const list = h('div', {class: 'list'}, h('input', {type: 'search', placeholder: 'Cerca', value: q, oninput: e => { q = e.target.value; renderRows(); }}), h('div', {class: 'rows', id: 'rows'}));
   $app.replaceChildren(top, h('div', {class: 'main'}, list, h('div', {class: 'det', id: 'det'})));
   renderRows(); renderDet();
@@ -111,7 +113,7 @@ function profilo() {
   const pid = cur;
   const foot = (key, lab) => { const row = h('div', {class: 'frow'}, h('span', {}, lab)); const paint = () => { row.querySelector('.dots')?.remove(); row.append(dots(get(pid)[key] || 0, v => { edit(pid)[key] = v; touch(); paint(); })); }; paint(); return row; };
   return h('div', {}, h('div', {class: 'box'}, h('h4', {style: 'margin-top:0'}, 'Piede · da 1 a 5 pallini, tocca di nuovo l\'ultimo per azzerare'), foot('foot_dx', 'Destro'), foot('foot_sx', 'Sinistro')),
-    h('p', {class: 'note'}, 'Per riservatezza nel pacchetto ci sono solo i dati tecnici: nome, data di nascita, sigla e note restano sul PC del mister.'));
+    h('p', {class: 'note'}, 'Nel pacchetto ci sono solo il cognome e i dati tecnici: nome, data di nascita, sigla e note restano sul PC del mister.'));
 }
 
 /* ---- Ruoli: stessa interfaccia della versione desktop (campo, funzione con mappa, focus, competenza) ---- */

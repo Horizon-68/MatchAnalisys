@@ -3,7 +3,7 @@
 const KEY = 'cm_rilevatore_v1';
 const $app = document.getElementById('app');
 let S = load();           // stato salvato
-function hydrate() { if (S.pkg) for (const p of S.pkg.players) p.name = Rubrica.name(p.player_id, p.name && p.name !== 'Giocatore' ? p.name : null); }
+function hydrate() { if (S.pkg) for (const p of S.pkg.players) if (!p.name) p.name = 'N. ' + (p.number ?? '?'); }   // il pacchetto ha già i cognomi
 hydrate();
 let team = 'OWN', tick = null, toastT = null, pend = null, pendT = null, sel = null;
 
@@ -166,11 +166,10 @@ function toast(text) {
 /* ------------------------------------------------------------------ file di scambio */
 function results() {
   return {format: 'calciomanager-risultati', version: 1, match_id: S.pkg.match.match_id, half_minutes: S.pkg.match.half_minutes,
-          exported: new Date().toISOString(), clock: S.clock || {}, events: S.events || [],
-          analysis: S.analysis && Object.keys(S.analysis).length ? S.analysis : undefined};
+          exported: new Date().toISOString(), clock: S.clock || {}, events: S.events || [], device: S.mode || 'tablet'};
 }
 async function saveResults() {
-  const m = S.pkg.match, name = 'Risultati ' + (m.date || '').split('/').reverse().join('-') + ' ' + (m.own_home ? m.away : m.home).replace(/[^\w ]/g, '').trim() + '.json';
+  const m = S.pkg.match, name = 'Risultati ' + (m.date || '').split('/').reverse().join('-') + ' ' + (m.own_home ? m.away : m.home).replace(/[^\w ]/g, '').trim() + ' ' + (MODES[S.mode] || MODES.tablet).short + '.json';
   const blob = new Blob([JSON.stringify(results())], {type: 'application/json'}), file = new File([blob], name, {type: 'application/json'});
   S.exportedAt = Date.now(); save();
   if (navigator.canShare && navigator.canShare({files: [file]})) {
@@ -187,9 +186,9 @@ function loadPackage() {
       const j = JSON.parse(await f.text());
       if (j.format !== 'calciomanager-pacchetto') throw new Error('Non è un pacchetto gara.');
       if (S.pkg && (S.events || []).length && !confirm('Sul tablet ci sono eventi non ancora salvati. Sostituire comunque la partita?')) return;
-      S = {pkg: j, clock: {}, events: [], analysis: {...(j.analysis || {})}}; hydrate(); team = 'OWN'; save();
-      if (j.anonymous && !Rubrica.has()) { alert('Pacchetto senza nomi: carica anche il file «Rubrica giocatori» (menu ⋯).'); }
-      render();
+      S = {pkg: j, clock: {}, events: [], mode: S.mode, palle: S.palle}; hydrate(); team = 'OWN'; screen = null; save();
+      if (j.anonymous) alert('Questo pacchetto non contiene i cognomi: chiedi al mister di scaricarne uno nuovo.');
+      render(); if (!S.mode) pickMode();
     } catch (e) { alert('File non valido: ' + e.message); }
   };
   inp.click();
@@ -205,11 +204,26 @@ function menu() {
   o = sheetOf([h('h2', {}, 'Menù'), h('p', {}, evn + ' eventi registrati' + (S.exportedAt ? ' · ultimo salvataggio ' + new Date(S.exportedAt).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}) : ' · non ancora salvati')),
     h('div', {class: 'menu'},
       h('button', {onclick: () => { o.remove(); saveResults(); }}, 'Salva i risultati (file per CalcioManager)'),
-      h('button', {onclick: () => { o.remove(); openAnalysis(); }}, 'Analisi della gara (domande e valutazioni)'),
+      h('button', {onclick: () => { o.remove(); pickMode(); }}, 'Questo dispositivo: ' + mode().label + ' (cambia)'),
+      S.mode === 'master' ? h('button', {onclick: () => { S.palle = !S.palle; save(); o.remove(); render(); }}, S.palle ? 'Master da solo: palle perse/recuperate ATTIVE (tocca per toglierle)' : 'Master da solo: aggiungi palle perse e recuperate') : null,
+      hasScen() ? h('button', {onclick: () => { o.remove(); scenarios(); }}, 'Scenari dei cambi') : null,
       h('button', {onclick: () => { o.remove(); adjust(); }}, 'Correggi il cronometro'),
       h('button', {onclick: () => { o.remove(); loadPackage(); }}, 'Carica un altro pacchetto gara'),
-      h('button', {onclick: () => { o.remove(); Rubrica.pick(() => { hydrate(); save(); render(); toast('Rubrica caricata.'); }); }}, Rubrica.has() ? 'Aggiorna la rubrica giocatori' : 'Carica la rubrica giocatori'),
       h('button', {class: 'danger', onclick: () => { if (confirm('Cancellare tutti gli eventi e azzerare il cronometro?')) { S.events = []; S.clock = {}; save(); o.remove(); render(); } }}, 'Azzera la partita')),
+    h('button', {class: 'cancel', onclick: () => o.remove()}, 'Chiudi')]);
+}
+/* scenari dei cambi preparati sul PC (v0.60): solo da leggere, i cambi veri si segnano con «Cambio» */
+const hasScen = () => (S.pkg.scenarios || []).some(x => x.items.length);
+function scenarios() {
+  const who = id => { const p = id && player(id); return p ? (p.number ? p.number + ' ' : '') + p.name : '?'; };
+  const line = it => it.kind === 'SUB' ? who(it.in) + ' per ' + who(it.out)
+    : it.kind === 'ROT' ? who(it.in) + ' entra, ' + who(it.shift) + ' va al posto di ' + who(it.out)
+    : it.kind === 'MOVE' ? who(it.out) + ' passa a ' + it.role
+    : who(it.out) + ' e ' + who(it.shift) + ' si scambiano';
+  let o;
+  o = sheetOf([h('h2', {}, 'Scenari dei cambi'),
+    h('div', {class: 'scen'}, (S.pkg.scenarios || []).filter(x => x.items.length).map(x => h('div', {class: 'scb'}, h('h4', {}, x.name),
+      x.items.map(it => h('div', {class: 'sci'}, h('b', {}, it.minute + "'"), h('span', {}, line(it))))))),
     h('button', {class: 'cancel', onclick: () => o.remove()}, 'Chiudi')]);
 }
 function adjust() {
@@ -252,6 +266,72 @@ function sidePanel() {
   const bench = S.pkg.players.filter(p => !fset.has(p.player_id) && !(cd[p.player_id] >= 9)).sort(byNum);
   return h('div', {class: 'side'}, askBar, h('h4', {}, 'In campo'), h('div', {class: 'list'}, inField.map(row)), h('h4', {}, 'Panchina'), h('div', {class: 'list bench'}, bench.map(row)));
 }
+/* ------------------------------------------------------------------ modalità del dispositivo e schermate */
+const MODES = {
+  tablet: {label: 'Tablet', short: 'Tablet', desc: 'Un solo dispositivo con tre schermate che cambi con un tocco: Gara, Costruzione, Cronaca.', screens: ['gara', 'costr', 'cron']},
+  master: {label: 'Telefono Master', short: 'Master', desc: 'Il telefono principale: gol, tiri, cartellini, cambi e uscite dal basso. Se hai un solo rilevatore usa questo.', screens: ['gara', 'cron']},
+  costr: {label: 'Telefono Costruzione', short: 'Costruzione', desc: 'Il secondo telefono: solo uscite dal basso, palle perse e palle recuperate. Premi Inizio insieme al Master.', screens: ['costr', 'cron']}};
+const SCR = {gara: 'Gara', costr: 'Costruzione', cron: 'Cronaca'};
+let screen = null;
+const mode = () => MODES[S.mode] || MODES.tablet;
+const curScreen = () => { const sc = mode().screens; if (!sc.includes(screen)) screen = sc[0]; return screen; };
+const PALLE = ['PALLA_PERSA', 'PALLA_RECUPERATA'];
+function pickMode() {
+  let o;
+  const pick = k => { S.mode = k; screen = null; save(); o.remove(); render(); };
+  o = sheetOf([h('h2', {}, 'Che dispositivo è questo?'), h('p', {}, 'Si cambia in ogni momento dal menù (tieni premuto il titolo della partita).'),
+    h('div', {class: 'menu'}, Object.entries(MODES).map(([k, m]) => h('button', {class: S.mode === k ? 'cur' : '', onclick: () => pick(k)}, h('b', {}, m.label), h('small', {style: 'display:block;font-weight:400;opacity:.7;margin-top:3px'}, m.desc)))),
+    h('button', {class: 'cancel', onclick: () => o.remove()}, 'Chiudi')]);
+}
+function tally() {
+  const ex = {CENTRALE: {'+': 0, '=': 0, '-': 0}, LATERALE: {'+': 0, '=': 0, '-': 0}, LUNGA: {'+': 0, '=': 0, '-': 0}}, pal = {PALLA_PERSA: 0, PALLA_RECUPERATA: 0};
+  for (const e of S.events || []) {
+    if (e.team !== 'OWN') continue;
+    if (e.kind === 'USCITA' && e.detail && ex[e.detail.tipo]) ex[e.detail.tipo][e.detail.esito]++;
+    if (pal[e.kind] !== undefined) pal[e.kind]++;
+  }
+  return {ex, pal};
+}
+function logRows(list) {
+  return list.length ? list.map(e => {
+    const pl = e.player_id && player(e.player_id), pl2 = e.player2_id && player(e.player2_id);
+    const info = e.kind === 'USCITA' && e.detail ? TIPO_S[e.detail.tipo] + ' ' + (e.detail.esito === '-' ? '−' : e.detail.esito)
+      : [pl && (pl.number ? pl.number + ' ' : '') + pl.name, pl2 && (e.kind === 'SOSTITUZIONE' ? '→ ' : 'assist ') + pl2.name, e.note].filter(Boolean).join(' ');
+    return h('div', {class: 'ev'}, h('i', {}, (e.half === 2 ? '2T ' : '') + mmss(e.t_sec)), h('span', {class: 'd', style: 'background:' + (e.team === 'OWN' ? '#0a84ff' : '#48484a')}),
+      h('b', {}, kindLabel(e.kind) + (e.team === 'OPP' ? ' (loro)' : '')), h('em', {}, info), h('button', {onclick: () => removeEvent(e.client_id), 'aria-label': 'Elimina'}, '✕'));
+  }) : h('div', {class: 'ev'}, 'Gli eventi appariranno qui con il loro time code.');
+}
+function exitsRow(big) {
+  const pe = pend && pend.type === 'exit' ? pend : {};
+  return h('div', {class: 'exits' + (big ? ' xl' : '')}, h('div', {class: 'lab'}, 'Uscita della palla'),
+    h('div', {class: 'xrow'},
+      Object.entries(TIPO).map(([k, l]) => h('button', {class: 'xb' + (pe.tipo === k ? ' on' : ''), onclick: () => tapExit('tipo', k)}, l)),
+      h('span', {class: 'sep'}),
+      ESITI.map(([v, l, c]) => h('button', {class: 'xe' + (pe.esito === v ? ' on' : ''), style: '--c:' + c, onclick: () => tapExit('esito', v)}, l))));
+}
+function screenGara(p, own, opp) {
+  const teams = h('div', {class: 'teams'},
+    h('button', {class: 'team own' + (team === 'OWN' ? ' on' : ''), onclick: () => { team = 'OWN'; sel = null; setPend(null); }}, 'NOI · ' + own.split(' ').slice(-1)[0]),
+    h('button', {class: 'team opp' + (team === 'OPP' ? ' on' : ''), onclick: () => { team = 'OPP'; sel = null; setPend(null); }}, 'LORO · ' + opp.split(' ').slice(0, 2).join(' ')));
+  const withPalle = S.mode === 'master' && S.palle;
+  const kinds = S.pkg.kinds.filter(k => k.code !== 'USCITA' && !(PALLE.includes(k.code) && !withPalle) && !(team === 'OPP' && k.teams === 'OWN'));
+  const evs = h('div', {class: 'kg'}, kinds.map(k => h('button', {class: 'k' + (pend && pend.type === 'ev' && pend.kind === k.code ? ' on' : ''), style: '--c:' + (GROUP_COLOR[k.group] || '#0a84ff'), onclick: () => tapKind(k.code)}, SHORT[k.code] || k.label)));
+  const left = h('div', {class: 'left'}, p === 'pre' ? h('div', {class: 'banner'}, 'Premi «Inizio 1° tempo» al fischio: da lì parte il time code.') : null, teams,
+    S.mode === 'master' && team === 'OWN' ? exitsRow() : null, evs);
+  return h('div', {class: 'main'}, left, sidePanel());
+}
+function screenCostr(p) {
+  team = 'OWN'; sel = null;
+  const t = tally(), TT = {CENTRALE: 'Centrale', LATERALE: 'Laterale', LUNGA: 'Alta'};
+  const big = k => h('button', {class: 'kbig' + (pend && pend.type === 'ev' && pend.kind === k ? ' on' : ''), style: '--c:' + (k === 'PALLA_PERSA' ? '#d70015' : '#34a853'), onclick: () => tapKind(k)},
+    h('span', {}, k === 'PALLA_PERSA' ? 'Palla persa' : 'Palla recuperata'), h('b', {}, t.pal[k]));
+  const rows = Object.entries(t.ex).map(([k, v]) => h('div', {class: 'trow'}, h('span', {}, TT[k]), h('b', {style: 'color:#34a853'}, v['+'] + ' ✓'), h('b', {style: 'color:#8e8e93'}, v['='] + ' ='), h('b', {style: 'color:#d70015'}, v['-'] + ' ✗')));
+  const mine = [...(S.events || [])].filter(e => e.team === 'OWN' && (e.kind === 'USCITA' || PALLE.includes(e.kind))).reverse().slice(0, 4);
+  return h('div', {class: 'cscreen'}, p === 'pre' ? h('div', {class: 'banner'}, 'Premi «Inizio 1° tempo» nello stesso momento del Master.') : null,
+    exitsRow(true), h('div', {class: 'kbigs'}, big('PALLA_PERSA'), big('PALLA_RECUPERATA')),
+    h('div', {class: 'tally'}, h('div', {class: 'lab'}, 'Uscite finora'), rows),
+    h('div', {class: 'tally'}, h('div', {class: 'lab'}, 'Ultimi eventi'), h('div', {class: 'lg2'}, logRows(mine)), h('button', {class: 'undo', onclick: undoLast}, 'Annulla l\'ultimo')));
+}
 function render() {
   clearInterval(tick);
   if (!S.pkg) {
@@ -259,93 +339,27 @@ function render() {
       h('button', {class: 'big', onclick: loadPackage}, 'Carica il pacchetto gara')));
     return;
   }
-  const m = S.pkg.match, p = phase(), [ga, gb] = score();
+  if (!S.mode) { S.mode = 'tablet'; save(); setTimeout(pickMode, 50); }
+  const m = S.pkg.match, p = phase(), [ga, gb] = score(), scr = curScreen();
   const own = m.own_home ? m.home : m.away, opp = m.own_home ? m.away : m.home;
-  const title = h('div', {class: 'm'}, h('b', {}, m.home + ' – ' + m.away), h('span', {}, m.date + ' · tieni premuto per il menù'));
+  const title = h('div', {class: 'm'}, h('b', {}, m.home + ' – ' + m.away), h('span', {}, mode().short + ' · tieni premuto per il menù'));
   title.onpointerdown = () => { pressT = setTimeout(menu, 1200); }; title.onpointerup = title.onpointerleave = () => clearTimeout(pressT);
   const top = h('div', {class: 'top'}, title,
     h('div', {class: 'score'}, h('span', {}, ga), '–', h('span', {}, gb)),
     h('div', {class: 'clock'}, mmss(shown(Date.now())), h('small', {}, PH_NAME[p])),
-    (p === 'int' || p === 'end') && S.pkg.analysis_schema ? h('button', {class: 'phase btn-ana', onclick: openAnalysis}, 'Analisi') : null,
+    hasScen() ? h('button', {class: 'phase btn-ana', onclick: scenarios}, 'Scenari') : null,
     h('button', {class: 'phase' + (p === 'h1' || p === 'h2' ? ' end' : p === 'end' ? ' off' : ''), onclick: p === 'end' ? menu : advance}, p === 'end' ? 'Salva i risultati' : PH_LABEL[p]));
-  const teams = h('div', {class: 'teams'},
-    h('button', {class: 'team own' + (team === 'OWN' ? ' on' : ''), onclick: () => { team = 'OWN'; sel = null; setPend(null); }}, 'NOI · ' + own.split(' ').slice(-1)[0]),
-    h('button', {class: 'team opp' + (team === 'OPP' ? ' on' : ''), onclick: () => { team = 'OPP'; sel = null; setPend(null); }}, 'LORO · ' + opp.split(' ').slice(0, 2).join(' ')));
-  const pe = pend && pend.type === 'exit' ? pend : {};
-  const exits = h('div', {class: 'exits'}, h('div', {class: 'lab'}, 'Uscita della palla'),
-    h('div', {class: 'xrow'},
-      Object.entries(TIPO).map(([k, l]) => h('button', {class: 'xb' + (pe.tipo === k ? ' on' : ''), onclick: () => tapExit('tipo', k)}, l)),
-      h('span', {class: 'sep'}),
-      ESITI.map(([v, l, c]) => h('button', {class: 'xe' + (pe.esito === v ? ' on' : ''), style: '--c:' + c, onclick: () => tapExit('esito', v)}, l))));
-  const kinds = S.pkg.kinds.filter(k => k.code !== 'USCITA' && !(team === 'OPP' && k.teams === 'OWN'));
-  const evs = h('div', {class: 'kg'}, kinds.map(k => h('button', {class: 'k' + (pend && pend.type === 'ev' && pend.kind === k.code ? ' on' : ''), style: '--c:' + (GROUP_COLOR[k.group] || '#0a84ff'), onclick: () => tapKind(k.code)}, SHORT[k.code] || k.label)));
+  const body = scr === 'gara' ? screenGara(p, own, opp)
+    : scr === 'costr' ? screenCostr(p)
+    : h('div', {class: 'cronaca'}, h('div', {class: 'lh'}, h('span', {}, 'Cronaca · ' + (S.events || []).length + ' eventi'), h('button', {onclick: undoLast}, 'Annulla l\'ultimo')), h('div', {class: 'lg full'}, logRows([...(S.events || [])].reverse())));
+  const screens = mode().screens;
+  const bar = screens.length > 1 ? h('div', {class: 'tabbar'}, screens.map(k => h('button', {class: k === scr ? 'on' : '', onclick: () => { screen = k; setPend(null); }}, SCR[k]))) : null;
   const list = [...(S.events || [])].reverse();
-  const log = h('div', {class: 'logbar'}, h('div', {class: 'lh'}, h('span', {}, 'Cronaca · ' + list.length), h('button', {onclick: undoLast}, 'Annulla l\'ultimo')),
-    h('div', {class: 'lg'}, list.length ? list.map(e => {
-      const pl = e.player_id && player(e.player_id), pl2 = e.player2_id && player(e.player2_id);
-      const info = e.kind === 'USCITA' && e.detail ? TIPO_S[e.detail.tipo] + ' ' + (e.detail.esito === '-' ? '−' : e.detail.esito)
-        : [pl && (pl.number ? pl.number + ' ' : '') + pl.name, pl2 && (e.kind === 'SOSTITUZIONE' ? '→ ' : 'assist ') + pl2.name, e.note].filter(Boolean).join(' ');
-      return h('div', {class: 'ev'}, h('i', {}, (e.half === 2 ? '2T ' : '') + mmss(e.t_sec)), h('span', {class: 'd', style: 'background:' + (e.team === 'OWN' ? '#0a84ff' : '#48484a')}),
-        h('b', {}, kindLabel(e.kind) + (e.team === 'OPP' ? ' (loro)' : '')), h('em', {}, info), h('button', {onclick: () => removeEvent(e.client_id), 'aria-label': 'Elimina'}, '✕'));
-    }) : h('div', {class: 'ev'}, 'Gli eventi appariranno qui con il loro time code.')));
-  $app.replaceChildren(top, h('div', {class: 'main'},
-    h('div', {class: 'left'}, p === 'pre' ? h('div', {class: 'banner'}, 'Premi «Inizio 1° tempo» al fischio: da lì parte il time code.') : null, teams, exits, evs), sidePanel()), log);
+  const log = scr === 'gara' ? h('div', {class: 'logbar'}, h('div', {class: 'lh'}, h('span', {}, 'Cronaca · ' + list.length), h('button', {onclick: undoLast}, 'Annulla l\'ultimo')), h('div', {class: 'lg'}, logRows(list))) : null;
+  $app.replaceChildren(...[top, body, log, bar].filter(Boolean));
   if (running() || p === 'int') tick = setInterval(() => { const c = document.querySelector('.clock'); if (c) c.firstChild.textContent = mmss(shown(Date.now())); }, 500);
 }
 
-/* ------------------------------------------------------------------ analisi della gara (47 domande, valutazioni, note finali) */
-function openAnalysis() {
-  const sc = S.pkg.analysis_schema;
-  if (!sc) { alert('Questo pacchetto non contiene l\'analisi: scaricane uno nuovo da CalcioManager.'); return; }
-  const A = S.analysis = S.analysis || {};
-  let opened = null;
-  const set = (key, v) => {
-    if (v === '' || v === null || v === undefined || (Array.isArray(v) && !v.length)) delete A[key]; else A[key] = v;
-    save(); const st = document.getElementById('anaSt'); if (st) st.textContent = 'Salvato sul tablet';
-    for (const sec of sc.sections) { const c = document.getElementById('ac' + sec.id); if (c) c.textContent = done(sec) + '/' + sec.questions.length; }
-  };
-  const done = sec => sec.questions.filter(q => q.fields.some(f => { const v = A[f.key]; return Array.isArray(v) ? v.length : !!v; })).length;
-  function field(f) {
-    if (f.type === 'choice') {
-      const cur = () => { const v = A[f.key]; return Array.isArray(v) ? v : v ? [v] : []; };
-      const chips = f.options.map(o => {
-        const b = h('button', {type: 'button', class: 'chip' + (cur().includes(o) ? ' on' : '')}, o);
-        b.onclick = () => {
-          let v = cur();
-          if (f.max === 1) v = v.includes(o) ? [] : [o];
-          else if (v.includes(o)) v = v.filter(x => x !== o);
-          else { if (f.max && v.length >= f.max) v = v.slice(1); v = [...v, o]; }
-          chips.forEach(c => c.classList.toggle('on', v.includes(c.textContent)));
-          set(f.key, f.max === 1 ? (v[0] || '') : v);
-        };
-        return b;
-      });
-      return h('div', {class: 'fr'}, f.label ? h('label', {}, f.label) : null, chips);
-    }
-    const inp = h('input', {type: 'text', class: f.kind || 's', value: A[f.key] || ''});
-    if (f.kind === 'n') inp.setAttribute('inputmode', 'numeric');
-    inp.oninput = () => set(f.key, inp.value.trim());
-    return h('div', {class: 'fr'}, f.label ? h('label', {}, f.label) : null, inp);
-  }
-  const rating = r => {
-    const bs = [1, 2, 3, 4, 5].map(i => h('button', {type: 'button', onclick: () => { const v = A[r.key] === i ? 0 : i; bs.forEach((b, j) => b.classList.toggle('on', j < v)); set(r.key, v || ''); }}));
-    bs.forEach((b, j) => b.classList.toggle('on', j < (A[r.key] || 0)));
-    return h('div', {class: 'rate'}, h('span', {}, r.label), bs);
-  };
-  const sections = sc.sections.map(sec => {
-    const d = h('details', {class: 'asec'}, h('summary', {}, h('span', {class: 'dot', style: 'background:' + sec.color}), sec.id + ' · ' + sec.title, h('span', {class: 'cnt', id: 'ac' + sec.id}, done(sec) + '/' + sec.questions.length)),
-      h('div', {class: 'qs'}, sec.sub ? h('p', {class: 'sub'}, sec.sub) : null,
-        sec.questions.map(q => h('div', {class: 'q'}, h('div', {class: 't'}, h('i', {}, q.n), q.title), q.hint ? h('div', {class: 'hint2'}, q.hint) : null, q.fields.map(field)))));
-    d.ontoggle = () => { if (d.open) { if (opened && opened !== d) opened.open = false; opened = d; } };
-    return d;
-  });
-  const texts = sc.texts.map(t => { const ta = h('textarea', {rows: 3, placeholder: t.label}); ta.value = A[t.key] || ''; ta.oninput = () => set(t.key, ta.value.trim()); return h('div', {class: 'abox'}, h('h3', {}, t.label), ta); });
-  const o = h('div', {class: 'anaov'},
-    h('div', {class: 'ah'}, h('b', {}, 'Analisi della gara'), h('span', {id: 'anaSt'}, 'Si salva da sola'), h('button', {onclick: () => { o.remove(); render(); }}, 'Chiudi')),
-    h('div', {class: 'ab'}, h('div', {class: 'abox'}, h('h3', {}, 'Come ha funzionato il modello'), sc.ratings.map(rating)), sections, texts,
-      h('p', {class: 'sub'}, 'Finita l\'analisi: menù → «Salva i risultati». Le risposte vanno nel Report gara di CalcioManager insieme agli eventi.')));
-  document.body.append(o);
-}
 async function keepAwake() { try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); render(); } });
 window.addEventListener('beforeunload', save);

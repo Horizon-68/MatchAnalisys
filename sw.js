@@ -1,6 +1,6 @@
 /* Service worker: l'app funziona anche senza rete. Contiene solo il codice, nessun dato. */
-const V = 'rilevatore-v9';
-const FILES = ['index.html', 'rilevatore.css?v=4', 'rilevatore.js?v=5', 'rubrica.js?v=1', 'manifest.webmanifest', 'profili.html', 'AppuntiGara.html', 'appunti.css?v=1', 'appunti.js?v=1', 'manifest-appunti.webmanifest', 'profili.css?v=3', 'profili.js?v=3', 'manifest-profili.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const V = 'rilevatore-v12';
+const FILES = ['index.html', 'rilevatore.css?v=7', 'rilevatore.js?v=8', 'manifest.webmanifest', 'profili.html', 'AppuntiGara.html', 'appunti.css?v=1', 'appunti.js?v=1', 'manifest-appunti.webmanifest', 'profili.css?v=3', 'profili.js?v=4', 'manifest-profili.webmanifest', 'vice.html', 'manifest-vice.webmanifest', 'analisi.html', 'analisi.css?v=2', 'analisi.js?v=2', 'manifest-analisi.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

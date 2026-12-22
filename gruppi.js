@@ -1,6 +1,7 @@
 'use strict';
 /* Gruppi di allenamento sul tablet: si guardano a caratteri grandi oppure si spostano i giocatori; poi il file torna al computer.
-   Qui non ci sono livelli né criteri: solo cognome, ruolo e gruppo. */
+   Le contrapposizioni si vedono su due mezzi campi (regole dei posti in campo.js, le stesse del computer).
+   Qui non ci sono livelli né criteri: solo cognome, ruolo, gruppo e posto. */
 const KEY = 'cm_gruppi_v1';
 const $app = document.getElementById('app');
 let S = load(), sid = null, edit = false, sel = null, undo = [];
@@ -21,9 +22,18 @@ const P = id => S.pkg.players.find(p => p.player_id === id) || {name: '?', short
 const dark = c => { const n = parseInt(String(c).slice(1), 16); return .299 * (n >> 16) + .587 * (n >> 8 & 255) + .114 * (n & 255) < 150; };
 
 /* S.pkg = file del computer; S.work[set_id] = disposizione attuale {groups:[[id]], rest, out, absent, free} */
-const base = s => { const inn = new Set([...s.groups.flatMap(g => g.players), ...s.rest]); return {groups: s.groups.map(g => [...g.players]), rest: [...s.rest], out: [], absent: [], free: S.pkg.players.map(p => p.player_id).filter(i => !inn.has(i))}; };
+const base = s => { const inn = new Set([...s.groups.flatMap(g => g.players), ...s.rest]), w = {groups: s.groups.map(g => [...g.players]), rest: [...s.rest], out: [], absent: [], free: S.pkg.players.map(p => p.player_id).filter(i => !inn.has(i))};
+  if (s.field) { w.pos = {...s.field.pos}; w.mod = s.field.sides.map(x => x.module); w.flip = s.field.sides.map(x => x.flip); s.field.sides.forEach((_, k) => arrange(s, w, k)); }
+  return w; };
 const work = s => (S.work[s.set_id] = S.work[s.set_id] || base(s));
-const shape = w => JSON.stringify([w.groups.map(g => [...g].sort()), [...w.rest].sort(), [...w.out].sort(), [...w.absent].sort()]);
+const shape = w => JSON.stringify([w.groups.map(g => [...g].sort()), [...w.rest].sort(), [...w.out].sort(), [...w.absent].sort(), w.mod || 0, w.pos ? w.groups.flat().map(i => i + ':' + (w.pos[i] || 0)).sort() : 0]);   // il verso del campo è solo per guardare
+/* ---- contrapposizioni ---- */
+const module = code => S.pkg.modules.find(m => m.code === code) || S.pkg.modules[0];
+function arrange(s, w, k) {
+  const x = s.field.sides[k], ids = w.groups[x.g], slots = Campo.slots(module(w.mod[k]), x.depts, ids.some(i => P(i).gk));
+  return {slots, at: Campo.place(ids, slots, w.pos, P)};
+}
+const goalTop = (w, k) => (k === 0) !== w.flip[k];
 const changed = s => S.work[s.set_id] && shape(S.work[s.set_id]) !== shape(base(s));
 const unsent = () => S.pkg && S.pkg.sets.some(s => changed(s) && S.sent[s.set_id] !== shape(S.work[s.set_id]));
 
@@ -40,11 +50,13 @@ function loadPackage() {
   inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { applyPackage(await f.text()); } catch (e) { alert('File non valido: ' + e.message); } };
   inp.click();
 }
+/* solo i posti di chi sta su un campo */
+const posOf = (s, w) => Object.fromEntries(s.field.sides.flatMap(x => w.groups[x.g]).filter(i => w.pos[i]).map(i => [i, w.pos[i]]));
 async function send() {
   const sets = S.pkg.sets.filter(changed);
   if (!sets.length) return toast('Non hai spostato nessuno.');
   const out = {format: 'calciomanager-gruppi-risultati', version: 1, season_id: S.pkg.season_id, exported: S.pkg.exported, sent: new Date().toISOString(),
-    sets: sets.map(s => { const w = work(s); return {set_id: s.set_id, name: s.name, rev: s.rev, groups: s.groups.map((g, i) => ({name: g.name, color: g.color, players: w.groups[i]})), rest: w.rest, out: w.out, absent: w.absent}; })};
+    sets: sets.map(s => { const w = work(s); return {set_id: s.set_id, name: s.name, rev: s.rev, groups: s.groups.map((g, i) => ({name: g.name, color: g.color, players: w.groups[i]})), rest: w.rest, out: w.out, absent: w.absent, ...(s.field ? {field: {pos: posOf(s, w), modules: w.mod}} : {})}; })};
   const name = 'Gruppi dal tablet ' + new Date().toLocaleDateString('sv-SE') + '.json';
   const blob = new Blob([JSON.stringify(out)], {type: 'application/json'}), file = new File([blob], name, {type: 'application/json'});
   const ok = () => { sets.forEach(s => { S.sent[s.set_id] = shape(work(s)); }); persist(); render(); };
@@ -58,19 +70,21 @@ const cur = () => S.pkg.sets.find(s => s.set_id === sid);
 const LOW = ['free', 'out', 'absent'];
 const listOf = (w, z) => /^g\d+$/.test(z) ? w.groups[+z.slice(1)] : w[z];
 const where = (w, id) => { const g = w.groups.findIndex(x => x.includes(id)); return g >= 0 ? 'g' + g : ['rest', ...LOW].find(z => w[z].includes(id)); };
-function move(id, z, other) {
-  const w = work(cur()), from = where(w, id);
-  if (!from || from === z) { sel = null; return render(); }
+function move(id, z, other, slot) {
+  const w = work(cur()), from = where(w, id), was = w.pos && w.pos[id], his = other && w.pos && w.pos[other];
+  if (!from || (from === z && !(slot && slot !== was))) { sel = null; return render(); }
   undo.push([sid, clone(w)]);
   const a = listOf(w, from), b = listOf(w, z);
-  if (other) { a[a.indexOf(id)] = other; b[b.indexOf(other)] = id; } else { a.splice(a.indexOf(id), 1); b.push(id); }
+  if (from !== z) { if (other) { a[a.indexOf(id)] = other; b[b.indexOf(other)] = id; } else { a.splice(a.indexOf(id), 1); b.push(id); } }
+  if (w.pos) { delete w.pos[id]; if (other) { delete w.pos[other]; if (his) w.pos[id] = his; if (was) w.pos[other] = was; } else if (slot) w.pos[id] = slot; }
   sel = null; persist(); render();
 }
 let D = null;
 function target(x, y) {
   const e = document.elementFromPoint(x, y), z = e && e.closest('[data-z]'), c = e && e.closest('[data-p]');
   const t = {z: z && z.dataset.z, zel: z, p: c && c.dataset.p, cel: c};
-  t.swap = t.p && t.p !== D.id && t.z !== D.from && /^(g\d+|rest)$/.test(t.z) && /^(g\d+|rest)$/.test(D.from);
+  if (z && z.classList.contains('area')) { const q = Campo.nearest(z, x, y); if (q) { t.slot = +q.dataset.slot; t.zel = q; } }
+  t.swap = t.p && t.p !== D.id && (t.z !== D.from || (t.slot && t.slot !== work(cur()).pos[D.id])) && /^(g\d+|rest)$/.test(t.z) && /^(g\d+|rest)$/.test(D.from);
   return t;
 }
 const unmark = () => document.querySelectorAll('.over,.swap').forEach(e => e.classList.remove('over', 'swap'));
@@ -91,7 +105,7 @@ addEventListener('pointermove', ev => {
 addEventListener('pointerup', ev => {
   if (!D) return; const d = D;
   if (!d.on) { drop(); if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8) { sel = sel === d.id ? null : d.id; render(); } return; }
-  const t = target(ev.clientX, ev.clientY); drop(); if (t.z) move(d.id, t.z, t.swap ? t.p : null);
+  const t = target(ev.clientX, ev.clientY); drop(); if (t.z) move(d.id, t.z, t.swap ? t.p : null, t.slot);
 });
 addEventListener('pointercancel', drop);
 /* durante il trascinamento la pagina non deve scorrere */
@@ -103,6 +117,25 @@ function drop() { if (!D) return; clearTimeout(D.t); if (D.g) D.g.remove(); D.el
 const chip = id => h('div', {class: 'pl' + (sel === id ? ' sel' : ''), 'data-p': id, onpointerdown: e => down(e, id)}, h('i', {}, P(id).short || '–'), h('span', {}, P(id).name));
 const zone = (z, name, ids, color) => h('section', {class: 'z', 'data-z': z, style: color ? '--c:' + color + ';--k:' + (dark(color) ? '#fff' : '#1d1d1f') : null,
   onclick: e => { if (sel && !e.target.closest('.pl')) move(sel, z); }}, h('header', {}, h('span', {}, name), h('span', {}, ids.length)), ids.map(chip));
+/* i due mezzi campi: in altezza stanno nello schermo, se i nomi ci stanno */
+function fields(s, w) {
+  const chips = s.field.sides.map((x, k) => {
+    const g = s.groups[x.g], top = goalTop(w, k), {slots, at} = arrange(s, w, k), row = 38;
+    const pts = slots.map(q => ({q, ids: at.get(q.n), ...Campo.point(q, top)})), H = Campo.height(pts, row, Math.max(250, (innerHeight - (embedded ? 210 : 190)) / 2));
+    const area = h('div', {class: 'area', 'data-z': 'g' + x.g, style: 'height:' + Math.round(H) + 'px', onclick: e => { if (sel && !e.target.closest('.pl')) { const n = Campo.nearest(area, e.clientX, e.clientY); move(sel, 'g' + x.g, null, n ? +n.dataset.slot : undefined); } }});
+    area.innerHTML = Campo.LINES; if (!top) area.firstChild.style.transform = 'scaleY(-1)';
+    for (const p of pts) {
+      const hh = Math.max(p.ids.length, 1) * row, y = Math.min(Math.max(p.y * H - hh / 2, 6), H - hh - 6);
+      area.append(h('div', {class: 'spot' + (p.ids.length ? '' : ' void'), 'data-slot': p.q.n, style: 'left:' + (p.x * 100).toFixed(2) + '%;top:' + y.toFixed(0) + 'px;--c:' + g.color}, p.ids.length ? p.ids.map(chip) : h('span', {}, Campo.SIG[p.q.label] || p.q.label)));
+    }
+    const setMod = c => { if (c === w.mod[k]) return; undo.push([sid, clone(w)]); w.mod[k] = c; w.groups[x.g].forEach(i => { delete w.pos[i]; }); persist(); render(); };
+    return h('div', {class: 'half'}, h('div', {class: 'fcol'}, h('div', {class: 'fbar'}, h('i', {style: 'background:' + g.color}), h('b', {}, g.name), h('small', {}, w.groups[x.g].length),
+        edit ? h('div', {class: 'mods'}, S.pkg.modules.map(m => h('button', {class: m.code === w.mod[k] ? 'on' : '', onclick: () => setMod(m.code)}, m.code))) : h('small', {class: 'mm'}, w.mod[k]),
+        h('div', {class: 'mods dir'}, [[true, '▲', 'Porta in alto'], [false, '▼', 'Porta in basso']].map(([v, t, lb]) => h('button', {class: v === top ? 'on' : '', 'aria-label': lb, onclick: () => { if (v !== top) { w.flip[k] = !w.flip[k]; persist(); render(); } }}, t)))), area),
+      x.bench !== null && (edit || w.groups[x.bench].length) ? zone('g' + x.bench, 'Cambi', w.groups[x.bench], g.color) : null);
+  });
+  return h('div', {class: 'fields' + (w.flip[0] || w.flip[1] ? '' : ' joined')}, chips);
+}
 const embedded = window.top !== window.self;
 
 function render() {
@@ -128,10 +161,12 @@ function render() {
       h('button', {class: edit ? 'p' : '', onclick: () => { edit = !edit; sel = null; render(); }}, edit ? 'Fine' : 'Sposta'), edit ? null : sendB),
     h('div', {class: 'body ' + (edit ? 'edit' : 'look')},
       edit ? h('p', {class: 'hint'}, sel ? 'Ora tocca il gruppo dove spostare ' + P(sel).name + '.' : 'Tieni premuto un nome e trascinalo. Rilasciato su un altro nome li scambia. Oppure tocca il nome e poi il gruppo.') : null,
-      h('div', {class: 'grid'}, s.groups.map((g, i) => edit || w.groups[i].length ? zone('g' + i, g.name, w.groups[i], g.color) : null), w.rest.length || s.rest.length ? zone('rest', s.rest_name, w.rest) : null),
+      s.field ? fields(s, w) : null,
+      s.field ? (w.rest.length || s.rest.length ? h('div', {class: 'low'}, zone('rest', s.rest_name, w.rest)) : null) : h('div', {class: 'grid'}, s.groups.map((g, i) => edit || w.groups[i].length ? zone('g' + i, g.name, w.groups[i], g.color) : null), w.rest.length || s.rest.length ? zone('rest', s.rest_name, w.rest) : null),
       h('div', {class: 'low'}, edit ? [zone('out', 'Fuori', w.out), zone('absent', 'Assenti', w.absent), zone('free', 'Non nei gruppi', w.free)] : [w.out.length ? zone('out', 'Fuori', w.out) : null, w.absent.length ? zone('absent', 'Assenti', w.absent) : null])));
   document.querySelector('.body').scrollTop = y;
 }
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.pkg && !D) render(); }, 150); });
 if (S.pkg) { S.work = S.work || {}; S.sent = S.sent || {}; if (S.pkg.sets.length === 1) sid = S.pkg.sets[0].set_id; }
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

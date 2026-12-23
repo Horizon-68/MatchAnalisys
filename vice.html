@@ -23,26 +23,27 @@ iframe.on{display:block}
 </style>
 </head>
 <body>
-<nav><button id="t-p" class="on">Partite</button><button id="t-s">Squadra</button><button id="t-g">Gruppi</button><span class="sp"></span><button class="load" id="load">Carica un file del mister</button></nav>
+<nav><button id="t-p" class="on">Partite</button><button id="t-s">Squadra</button><button id="t-g">Gruppi</button><button id="t-d">Seduta</button><span class="sp"></span><button class="load" id="load">Carica un file del mister</button></nav>
 <iframe id="f-p" class="on" src="analisi.html" title="Partite"></iframe>
 <iframe id="f-s" src="profili.html" title="Squadra"></iframe>
 <iframe id="f-g" src="gruppi.html" title="Gruppi"></iframe>
+<iframe id="f-d" src="seduta.html" title="Seduta" allow="screen-wake-lock"></iframe>
 <script>
 'use strict';
-const tabs = {p: ['t-p', 'f-p'], s: ['t-s', 'f-s'], g: ['t-g', 'f-g']};
+const tabs = {p: ['t-p', 'f-p'], s: ['t-s', 'f-s'], g: ['t-g', 'f-g'], d: ['t-d', 'f-d']};
 function show(k) { for (const [x, [t, f]] of Object.entries(tabs)) { document.getElementById(t).classList.toggle('on', x === k); document.getElementById(f).classList.toggle('on', x === k); } try { localStorage.setItem('cm_vice_tab', k); } catch (e) {} }
 for (const k of Object.keys(tabs)) document.getElementById(tabs[k][0]).onclick = () => show(k);
 try { const t0 = localStorage.getItem('cm_vice_tab'); show(tabs[t0] ? t0 : 'p'); } catch (e) {}
 function toast(t) { const e = document.createElement('div'); e.className = 'toast'; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
-/* un solo pulsante: capisce da solo se il file è una Match Analysis, le schede dei giocatori o i gruppi */
+/* un solo pulsante: capisce da solo se il file è una Match Analysis, le schede dei giocatori, i gruppi o una seduta */
 document.getElementById('load').onclick = () => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
   inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
     try {
       const text = await f.text(), fmt = JSON.parse(text).format;
-      const k = fmt === 'calciomanager-analisi' ? 'p' : fmt === 'calciomanager-profili' ? 's' : fmt === 'calciomanager-gruppi' ? 'g' : null;
-      if (!k) throw new Error('Non è un file «Analisi», «Schede giocatori» o «Gruppi».');
+      const k = fmt === 'calciomanager-analisi' ? 'p' : fmt === 'calciomanager-profili' ? 's' : fmt === 'calciomanager-gruppi' ? 'g' : fmt === 'calciomanager-seduta' ? 'd' : null;
+      if (!k) throw new Error('Non è un file «Analisi», «Schede giocatori», «Gruppi» o «Seduta».');
       const w = document.getElementById(tabs[k][1]).contentWindow;
       if (w.loadText(text) !== false) show(k);
     } catch (e) { alert('File non valido: ' + e.message); }

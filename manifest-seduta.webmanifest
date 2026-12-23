@@ -1,0 +1,16 @@
+{
+  "id": "./seduta.html",
+  "name": "Seduta in campo",
+  "short_name": "Seduta",
+  "description": "Il piano del giorno con disegni, cronometro e appello",
+  "start_url": "./seduta.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#f2f2f7",
+  "theme_color": "#111111",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
